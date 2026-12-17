@@ -9,6 +9,7 @@ import {
   confirmBooking,
   createBooking,
   getBooking,
+  listActiveBookings,
   releaseBooking,
 } from '../services/booking.js';
 
@@ -50,6 +51,29 @@ bookingsRouter.post('/', async (req, res) => {
 
   const result = await createBooking(parsed.data, key, hashBody(parsed.data));
   res.status(result.statusCode).json(result.body);
+});
+
+/**
+ * Active holds for a customer.
+ *
+ * Declared before /:id so the literal path is not swallowed by the parameter.
+ *
+ * With mocked users the reference comes straight from the query string, which
+ * is fine here and would not be once accounts are real: it would come from the
+ * session instead, since otherwise anyone can read anyone's holds.
+ */
+bookingsRouter.get('/', async (req, res) => {
+  const customerRef = req.query.customerRef;
+  if (typeof customerRef !== 'string' || customerRef.length === 0) {
+    throw badRequest('customerRef query parameter is required');
+  }
+
+  const client = await pool.connect();
+  try {
+    res.json({ bookings: await listActiveBookings(client, customerRef) });
+  } finally {
+    client.release();
+  }
 });
 
 /** Lets a client read its booking back, so a reload does not lose track of it. */

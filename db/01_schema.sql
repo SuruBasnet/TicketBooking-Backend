@@ -101,6 +101,8 @@ CREATE TABLE idempotency_keys (
 -- that scan away from the rows it will never care about.
 CREATE INDEX seats_held_expiry_idx     ON seats (held_until)    WHERE status = 'held';
 CREATE INDEX bookings_expiry_idx       ON bookings (expires_at) WHERE status IN ('pending_payment', 'charging');
+-- Looking up a customer's own holds when they come back to a closed tab.
+CREATE INDEX bookings_customer_idx     ON bookings (customer_ref) WHERE status IN ('pending_payment', 'charging');
 CREATE INDEX seats_tier_idx            ON seats (tier_id);
 CREATE INDEX tiers_event_idx           ON tiers (event_id);
 CREATE INDEX booking_items_booking_idx ON booking_items (booking_id);

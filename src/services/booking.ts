@@ -282,6 +282,39 @@ export async function releaseInventory(tx: Tx, bookingIds: string[]) {
   );
 }
 
+/**
+ * Active holds for one customer.
+ *
+ * Closing the tab loses the booking id, which otherwise only lived in the URL.
+ * Without this a buyer comes back to seats that are held, with nothing telling
+ * them the hold is their own, and waits out ten minutes for tickets they had
+ * already claimed.
+ *
+ * Expired holds are filtered out here as well as swept, because the sweeper
+ * runs on an interval and a booking can be past its time but not yet collected.
+ */
+export async function listActiveBookings(tx: Tx, customerRef: string) {
+  const result = await tx.query(
+    `SELECT b.id, b.status, b.total_cents, b.expires_at,
+            e.name AS event_name, e.venue, e.city
+       FROM bookings b
+       JOIN events e ON e.id = b.event_id
+      WHERE b.customer_ref = $1
+        AND b.status IN ('pending_payment', 'charging')
+        AND b.expires_at > now()
+      ORDER BY b.expires_at`,
+    [customerRef],
+  );
+
+  return result.rows.map((row) => ({
+    bookingId: row.id,
+    status: row.status,
+    totalCents: row.total_cents,
+    expiresAt: row.expires_at,
+    event: { name: row.event_name, venue: row.venue, city: row.city },
+  }));
+}
+
 export async function getBooking(tx: Tx, bookingId: string) {
   const booking = await tx.query(
     `SELECT b.id, b.status, b.total_cents, b.expires_at, b.created_at,
