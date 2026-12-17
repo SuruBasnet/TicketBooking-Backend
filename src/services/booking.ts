@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { withTransaction, type Tx } from '../db.js';
 import { badRequest, notFound, soldOut } from '../errors.js';
+import { claimKey, recordResult } from '../idempotency.js';
 
 export type BookingRequestItem = {
   tierId: string;
@@ -31,8 +32,16 @@ type TierRow = {
  * unusable: a payment call is seconds of network time and the row locks last as
  * long as the transaction, so every other buyer ends up queued behind it.
  */
-export async function createBooking(input: CreateBookingInput) {
+export async function createBooking(
+  input: CreateBookingInput,
+  idempotencyKey: string,
+  requestHash: string,
+) {
   return withTransaction(async (tx) => {
+    // First statement in the transaction, before any inventory is touched.
+    const claim = await claimKey(tx, idempotencyKey, requestHash);
+    if (claim.replay) return { statusCode: claim.statusCode, body: claim.body };
+
     const tiers = await loadTiers(tx, input.eventId);
     const priced = priceItems(input.items, tiers);
 
@@ -73,13 +82,19 @@ export async function createBooking(input: CreateBookingInput) {
       }
     }
 
-    return {
+    const body = {
       bookingId,
       status: 'pending_payment' as const,
       totalCents: priced.totalCents,
       expiresAt: expiresAt.toISOString(),
       items: held,
     };
+
+    // Written in the same transaction as the booking, so the record of "this
+    // request already happened" cannot disagree with what actually happened.
+    await recordResult(tx, idempotencyKey, 201, body, bookingId);
+
+    return { statusCode: 201, body };
   });
 }
 

@@ -9,6 +9,7 @@
 CREATE TYPE tier_kind      AS ENUM ('seated', 'ga');
 CREATE TYPE seat_status    AS ENUM ('available', 'held', 'booked');
 CREATE TYPE booking_status AS ENUM ('pending_payment', 'confirmed', 'failed', 'expired');
+CREATE TYPE idem_status    AS ENUM ('in_progress', 'succeeded', 'failed');
 
 CREATE TABLE events (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -76,6 +77,22 @@ CREATE TABLE booking_items (
   seat_id          uuid    REFERENCES seats(id),   -- NULL for GA, which has no seat
   quantity         integer NOT NULL CHECK (quantity > 0),
   unit_price_cents integer NOT NULL
+);
+
+-- The same request arriving twice must not buy twice. The key is the primary
+-- key, so the second insert loses and we hand back the first one's answer.
+CREATE TABLE idempotency_keys (
+  key          text PRIMARY KEY,
+
+  -- Catches a key being reused with a different body, which means the client
+  -- has a bug. Replaying the stored answer would hand back the wrong booking.
+  request_hash text        NOT NULL,
+
+  status       idem_status NOT NULL,
+  status_code  integer,
+  response     jsonb,
+  booking_id   uuid REFERENCES bookings(id) ON DELETE SET NULL,
+  created_at   timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX seats_tier_idx            ON seats (tier_id);
