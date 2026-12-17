@@ -322,7 +322,7 @@ by event brings the 160ms down to ~15ms for most buyers.
 | `GET /api/events` | Events with per-tier price and availability |
 | `GET /api/events/:id` | One event, plus every seat and its status |
 | `POST /api/bookings` | Hold tickets. Requires `Idempotency-Key`. Takes no money |
-| `GET /api/bookings?customerRef=` | A customer's active holds, so a closed tab does not lose them |
+| `GET /api/bookings?customerRef=` | A customer's running holds and paid-for tickets |
 | `GET /api/bookings/:id` | Read a booking back, so a reload does not lose it |
 | `POST /api/bookings/:id/payment` | Charge a held booking |
 | `GET /health` | Liveness, including whether the database is reachable |
@@ -378,8 +378,9 @@ identity, so adding real auth later does not disturb any of it.
 The one place it shows is `GET /api/bookings?customerRef=`, which trusts the
 query string. With real accounts that reference would come from the session
 instead, because otherwise anybody can read anybody's holds. The endpoint
-exists because losing the booking id costs a buyer ten minutes staring at
-seats that are already theirs.
+exists because the booking id only ever lived in the URL: losing it cost a
+buyer ten minutes staring at seats already theirs, or left tickets they had
+paid for with nowhere to be seen.
 
 **Postgres rather than Redis for inventory.** Redis is faster per operation,
 but a lock there can be lost at failover while the database still believes the

@@ -9,7 +9,7 @@ import {
   confirmBooking,
   createBooking,
   getBooking,
-  listActiveBookings,
+  listBookingsFor,
   releaseBooking,
 } from '../services/booking.js';
 
@@ -54,7 +54,7 @@ bookingsRouter.post('/', async (req, res) => {
 });
 
 /**
- * Active holds for a customer.
+ * A customer's running holds and paid-for tickets.
  *
  * Declared before /:id so the literal path is not swallowed by the parameter.
  *
@@ -70,7 +70,7 @@ bookingsRouter.get('/', async (req, res) => {
 
   const client = await pool.connect();
   try {
-    res.json({ bookings: await listActiveBookings(client, customerRef) });
+    res.json({ bookings: await listBookingsFor(client, customerRef) });
   } finally {
     client.release();
   }

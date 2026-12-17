@@ -283,26 +283,39 @@ export async function releaseInventory(tx: Tx, bookingIds: string[]) {
 }
 
 /**
- * Active holds for one customer.
+ * Everything a customer still cares about: holds that are running, and tickets
+ * they have paid for.
  *
- * Closing the tab loses the booking id, which otherwise only lived in the URL.
- * Without this a buyer comes back to seats that are held, with nothing telling
- * them the hold is their own, and waits out ten minutes for tickets they had
- * already claimed.
+ * Both exist for the same reason. The booking id only ever lived in the URL,
+ * so closing the tab lost it. A buyer came back to a seat map with their own
+ * seats greyed out, or with no way to find tickets they had already bought.
  *
- * Expired holds are filtered out here as well as swept, because the sweeper
- * runs on an interval and a booking can be past its time but not yet collected.
+ * Lapsed holds are filtered here as well as swept, because the sweeper runs on
+ * an interval and a booking can be past its time but not yet collected.
+ * Confirmed bookings have no expiry to check: they are tickets.
  */
-export async function listActiveBookings(tx: Tx, customerRef: string) {
+export async function listBookingsFor(tx: Tx, customerRef: string) {
   const result = await tx.query(
-    `SELECT b.id, b.status, b.total_cents, b.expires_at,
-            e.name AS event_name, e.venue, e.city
+    `SELECT b.id, b.status, b.total_cents, b.expires_at, b.created_at,
+            e.id AS event_id, e.name AS event_name, e.venue, e.city, e.starts_at,
+            (SELECT json_agg(line ORDER BY line.unit_price_cents DESC, line.seat_label)
+               FROM (
+                 SELECT t.name AS tier_name, s.label AS seat_label,
+                        i.quantity, i.unit_price_cents
+                   FROM booking_items i
+                   JOIN tiers t ON t.id = i.tier_id
+                   LEFT JOIN seats s ON s.id = i.seat_id
+                  WHERE i.booking_id = b.id
+               ) line
+            ) AS items
        FROM bookings b
        JOIN events e ON e.id = b.event_id
       WHERE b.customer_ref = $1
-        AND b.status IN ('pending_payment', 'charging')
-        AND b.expires_at > now()
-      ORDER BY b.expires_at`,
+        AND (
+          (b.status IN ('pending_payment', 'charging') AND b.expires_at > now())
+          OR b.status = 'confirmed'
+        )
+      ORDER BY b.created_at DESC`,
     [customerRef],
   );
 
@@ -311,7 +324,20 @@ export async function listActiveBookings(tx: Tx, customerRef: string) {
     status: row.status,
     totalCents: row.total_cents,
     expiresAt: row.expires_at,
-    event: { name: row.event_name, venue: row.venue, city: row.city },
+    createdAt: row.created_at,
+    event: {
+      id: row.event_id,
+      name: row.event_name,
+      venue: row.venue,
+      city: row.city,
+      startsAt: row.starts_at,
+    },
+    items: (row.items ?? []).map((i: any) => ({
+      tierName: i.tier_name,
+      seatLabel: i.seat_label,
+      quantity: i.quantity,
+      unitPriceCents: i.unit_price_cents,
+    })),
   }));
 }
 
