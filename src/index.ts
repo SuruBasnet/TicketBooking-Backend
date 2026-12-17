@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { config } from './config.js';
 import { pool } from './db.js';
 import { ApiError } from './errors.js';
+import { eventsRouter } from './routes/events.js';
 
 const app = express();
 
@@ -20,6 +21,8 @@ app.get('/health', async (_req, res) => {
     res.status(503).json({ status: 'degraded', reason: 'database unreachable' });
   }
 });
+
+app.use('/api/events', eventsRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: { code: 'not_found', message: 'No such endpoint' } });
