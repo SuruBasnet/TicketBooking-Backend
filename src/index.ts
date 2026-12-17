@@ -5,6 +5,7 @@ import { pool } from './db.js';
 import { ApiError } from './errors.js';
 import { bookingsRouter } from './routes/bookings.js';
 import { eventsRouter } from './routes/events.js';
+import { startSweeper } from './services/sweeper.js';
 
 const app = express();
 
@@ -43,6 +44,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: { code: 'internal', message: 'Something went wrong' } });
 });
 
+const stopSweeper = startSweeper();
 const server = app.listen(config.port, () => {
   console.log(`API on http://localhost:${config.port}`);
 });
@@ -51,6 +53,7 @@ const server = app.listen(config.port, () => {
 // somebody midway through buying.
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
+    stopSweeper();
     server.close(() => pool.end().then(() => process.exit(0)));
   });
 }

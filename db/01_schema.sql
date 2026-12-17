@@ -97,6 +97,10 @@ CREATE TABLE idempotency_keys (
   created_at   timestamptz NOT NULL DEFAULT now()
 );
 
+-- The sweeper scans for lapsed holds every few seconds. Partial indexes keep
+-- that scan away from the rows it will never care about.
+CREATE INDEX seats_held_expiry_idx     ON seats (held_until)    WHERE status = 'held';
+CREATE INDEX bookings_expiry_idx       ON bookings (expires_at) WHERE status IN ('pending_payment', 'charging');
 CREATE INDEX seats_tier_idx            ON seats (tier_id);
 CREATE INDEX tiers_event_idx           ON tiers (event_id);
 CREATE INDEX booking_items_booking_idx ON booking_items (booking_id);

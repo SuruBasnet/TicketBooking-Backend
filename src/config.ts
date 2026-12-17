@@ -15,6 +15,8 @@ export const config = {
   // starve everyone else. Ten minutes is the usual ticketing compromise.
   holdTtlSeconds: num(process.env.HOLD_TTL_SECONDS, 600),
 
+  sweepIntervalMs: num(process.env.SWEEP_INTERVAL_MS, 5000),
+
   payment: {
     failureRate: num(process.env.PAYMENT_FAILURE_RATE, 0.15),
     latencyMs: num(process.env.PAYMENT_LATENCY_MS, 1200),
