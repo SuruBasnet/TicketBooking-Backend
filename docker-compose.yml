@@ -1,0 +1,26 @@
+# Postgres for local development. The API runs on the host so it can be
+# restarted quickly while working on it.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tickets
+      POSTGRES_PASSWORD: tickets
+      POSTGRES_DB: tickets
+    # Host port is configurable because a machine may already be running
+    # Postgres on 5432. Inside the network the container is always on 5432.
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    # Schema and seed run once, when the volume is first created. Use
+    # `npm run db:reset` to drop the volume and start over.
+    volumes:
+      - ./db:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tickets -d tickets"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
