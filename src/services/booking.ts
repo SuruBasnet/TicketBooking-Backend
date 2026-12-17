@@ -175,6 +175,113 @@ async function holdGeneralAdmission(tx: Tx, tier: TierRow, quantity: number) {
   }
 }
 
+/**
+ * Moves a booking into 'charging' and says whether this caller owns the charge.
+ *
+ * The booking id is already a natural key here, so this needs no idempotency
+ * header. Only one request can win the move out of 'pending_payment'; a double
+ * click or a second tab is handed the current state instead of a second charge.
+ */
+export async function beginCharge(bookingId: string) {
+  return withTransaction(async (tx) => {
+    const claimed = await tx.query(
+      `UPDATE bookings
+          SET status = 'charging', updated_at = now()
+        WHERE id = $1
+          AND status = 'pending_payment'
+          AND expires_at > now()
+      RETURNING total_cents`,
+      [bookingId],
+    );
+
+    if (claimed.rowCount === 1) {
+      return { owned: true as const, totalCents: claimed.rows[0].total_cents as number };
+    }
+
+    const current = await tx.query(`SELECT status FROM bookings WHERE id = $1`, [bookingId]);
+    if (current.rowCount === 0) throw notFound('Booking');
+
+    return { owned: false as const, status: current.rows[0].status as string };
+  });
+}
+
+/**
+ * The card cleared. Turn the holds into real tickets.
+ *
+ * Conditional, like everything else that touches shared state: if the booking
+ * has moved on while the card was being charged, this matches nothing and the
+ * caller has to put the money back rather than sell a seat twice.
+ */
+export async function confirmBooking(bookingId: string) {
+  return withTransaction(async (tx) => {
+    const booking = await tx.query(
+      `UPDATE bookings
+          SET status = 'confirmed', updated_at = now()
+        WHERE id = $1 AND status = 'charging'
+      RETURNING id`,
+      [bookingId],
+    );
+
+    if (booking.rowCount === 0) return { confirmed: false as const };
+
+    await tx.query(
+      `UPDATE seats
+          SET status = 'booked', held_until = NULL
+        WHERE booking_id = $1 AND status = 'held'`,
+      [bookingId],
+    );
+
+    return { confirmed: true as const };
+  });
+}
+
+/** The card was declined, or the hold ran out. Put the inventory back. */
+export async function releaseBooking(bookingId: string, reason: 'failed' | 'expired') {
+  return withTransaction(async (tx) => {
+    const booking = await tx.query(
+      `UPDATE bookings
+          SET status = $2, updated_at = now()
+        WHERE id = $1 AND status IN ('pending_payment', 'charging')
+      RETURNING id`,
+      [bookingId, reason],
+    );
+
+    if (booking.rowCount === 0) return { released: false as const };
+
+    await releaseInventory(tx, [bookingId]);
+    return { released: true as const };
+  });
+}
+
+/**
+ * Hands seats and GA stock back for the given bookings.
+ *
+ * Only rows still in 'held' are touched, so a seat that has already been paid
+ * for is never clawed back by a release that arrives late.
+ */
+export async function releaseInventory(tx: Tx, bookingIds: string[]) {
+  await tx.query(
+    `UPDATE seats
+        SET status = 'available', held_until = NULL, booking_id = NULL
+      WHERE booking_id = ANY($1::uuid[]) AND status = 'held'`,
+    [bookingIds],
+  );
+
+  // GA stock came out of the counter at hold time, so it goes back the same way.
+  await tx.query(
+    `UPDATE tiers t
+        SET available = t.available + totals.qty
+       FROM (
+         SELECT tier_id, SUM(quantity)::int AS qty
+           FROM booking_items
+          WHERE booking_id = ANY($1::uuid[]) AND seat_id IS NULL
+          GROUP BY tier_id
+       ) totals
+      WHERE t.id = totals.tier_id AND t.kind = 'ga'`,
+    [bookingIds],
+  );
+}
+
 export async function getBooking(tx: Tx, bookingId: string) {
   const booking = await tx.query(
     `SELECT b.id, b.status, b.total_cents, b.expires_at, b.created_at,

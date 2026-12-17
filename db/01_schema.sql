@@ -8,7 +8,9 @@
 
 CREATE TYPE tier_kind      AS ENUM ('seated', 'ga');
 CREATE TYPE seat_status    AS ENUM ('available', 'held', 'booked');
-CREATE TYPE booking_status AS ENUM ('pending_payment', 'confirmed', 'failed', 'expired');
+-- 'charging' is what stops a booking being paid for twice. Moving into it is
+-- a conditional UPDATE, so only one request can ever make that move.
+CREATE TYPE booking_status AS ENUM ('pending_payment', 'charging', 'confirmed', 'failed', 'expired');
 CREATE TYPE idem_status    AS ENUM ('in_progress', 'succeeded', 'failed');
 
 CREATE TABLE events (
