@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { config } from './config.js';
+import { pool } from './db.js';
 import { ApiError } from './errors.js';
 
 const app = express();
@@ -9,8 +10,15 @@ app.use(cors());
 app.use(express.json());
 
 // Used by load balancers to decide whether this instance should get traffic.
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok' });
+// It checks the database too, because an instance that cannot reach the
+// primary cannot take bookings and is better pulled out than left failing.
+app.get('/health', async (_req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok' });
+  } catch {
+    res.status(503).json({ status: 'degraded', reason: 'database unreachable' });
+  }
 });
 
 app.use((_req, res) => {
@@ -30,6 +38,14 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: { code: 'internal', message: 'Something went wrong' } });
 });
 
-app.listen(config.port, () => {
+const server = app.listen(config.port, () => {
   console.log(`API on http://localhost:${config.port}`);
 });
+
+// Let in-flight requests finish before exiting, so a deploy does not drop
+// somebody midway through buying.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    server.close(() => pool.end().then(() => process.exit(0)));
+  });
+}
