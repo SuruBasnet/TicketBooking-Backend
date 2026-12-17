@@ -1,5 +1,6 @@
-# Postgres for local development. The API runs on the host so it can be
-# restarted quickly while working on it.
+# Database and API. Running `docker compose up` gives a reviewer the whole
+# backend; running `npm run db:up` starts only Postgres, which is nicer while
+# working on the API because it restarts in a second rather than rebuilding.
 services:
   db:
     image: postgres:16-alpine
@@ -21,6 +22,25 @@ services:
       interval: 3s
       timeout: 3s
       retries: 10
+
+  api:
+    build: .
+    environment:
+      PORT: 4000
+      # Inside the compose network the database is reachable by service name
+      # on its own port, whatever DB_PORT publishes to the host.
+      DATABASE_URL: postgres://tickets:tickets@db:5432/tickets
+      HOLD_TTL_SECONDS: ${HOLD_TTL_SECONDS:-600}
+      SWEEP_INTERVAL_MS: ${SWEEP_INTERVAL_MS:-5000}
+      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0.15}
+      PAYMENT_LATENCY_MS: ${PAYMENT_LATENCY_MS:-1200}
+    ports:
+      - "${API_PORT:-4000}:4000"
+    # Waiting for the healthcheck, not just for the container, so the API does
+    # not start before the schema and seed scripts have finished.
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:
