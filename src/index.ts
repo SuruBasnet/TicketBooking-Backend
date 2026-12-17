@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { config } from './config.js';
 import { pool } from './db.js';
 import { ApiError } from './errors.js';
+import { bookingsRouter } from './routes/bookings.js';
 import { eventsRouter } from './routes/events.js';
 
 const app = express();
@@ -23,6 +24,7 @@ app.get('/health', async (_req, res) => {
 });
 
 app.use('/api/events', eventsRouter);
+app.use('/api/bookings', bookingsRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: { code: 'not_found', message: 'No such endpoint' } });

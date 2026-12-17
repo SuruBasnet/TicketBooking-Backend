@@ -15,3 +15,7 @@ export const notFound = (what: string) =>
 
 export const badRequest = (message: string, details?: unknown) =>
   new ApiError(400, 'bad_request', message, details);
+
+/** Lost the race for a seat, or the tier ran out. Not a fault on our side. */
+export const soldOut = (message: string, details?: unknown) =>
+  new ApiError(409, 'unavailable', message, details);

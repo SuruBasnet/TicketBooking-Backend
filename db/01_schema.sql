@@ -6,8 +6,9 @@
 -- Both end up guarded the same way: a conditional UPDATE that only matches
 -- while the seat or the stock is still free.
 
-CREATE TYPE tier_kind   AS ENUM ('seated', 'ga');
-CREATE TYPE seat_status AS ENUM ('available', 'held', 'booked');
+CREATE TYPE tier_kind      AS ENUM ('seated', 'ga');
+CREATE TYPE seat_status    AS ENUM ('available', 'held', 'booked');
+CREATE TYPE booking_status AS ENUM ('pending_payment', 'confirmed', 'failed', 'expired');
 
 CREATE TABLE events (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -36,14 +37,47 @@ CREATE TABLE tiers (
   )
 );
 
+CREATE TABLE bookings (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id     uuid           NOT NULL REFERENCES events(id),
+  status       booking_status NOT NULL DEFAULT 'pending_payment',
+  total_cents  integer        NOT NULL CHECK (total_cents >= 0),
+  customer_ref text           NOT NULL,   -- mocked user, there is no auth here
+  expires_at   timestamptz    NOT NULL,
+  created_at   timestamptz    NOT NULL DEFAULT now(),
+  updated_at   timestamptz    NOT NULL DEFAULT now()
+);
+
 CREATE TABLE seats (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tier_id    uuid        NOT NULL REFERENCES tiers(id) ON DELETE CASCADE,
   label      text        NOT NULL,
   status     seat_status NOT NULL DEFAULT 'available',
 
-  UNIQUE (tier_id, label)
+  -- A hold is a promise that this seat is somebody's until the clock runs out.
+  held_until timestamptz,
+
+  -- One column, so a seat can only ever point at one booking. Two owners for
+  -- the same seat is not something this table can even express.
+  booking_id uuid REFERENCES bookings(id) ON DELETE SET NULL,
+
+  UNIQUE (tier_id, label),
+  CONSTRAINT seat_state_is_consistent CHECK (
+    (status = 'available' AND booking_id IS NULL     AND held_until IS NULL) OR
+    (status = 'held'      AND booking_id IS NOT NULL AND held_until IS NOT NULL) OR
+    (status = 'booked'    AND booking_id IS NOT NULL)
+  )
 );
 
-CREATE INDEX seats_tier_idx ON seats (tier_id);
-CREATE INDEX tiers_event_idx ON tiers (event_id);
+CREATE TABLE booking_items (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  booking_id       uuid    NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  tier_id          uuid    NOT NULL REFERENCES tiers(id),
+  seat_id          uuid    REFERENCES seats(id),   -- NULL for GA, which has no seat
+  quantity         integer NOT NULL CHECK (quantity > 0),
+  unit_price_cents integer NOT NULL
+);
+
+CREATE INDEX seats_tier_idx            ON seats (tier_id);
+CREATE INDEX tiers_event_idx           ON tiers (event_id);
+CREATE INDEX booking_items_booking_idx ON booking_items (booking_id);

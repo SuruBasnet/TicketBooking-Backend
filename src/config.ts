@@ -9,4 +9,9 @@ export const config = {
   port: num(process.env.PORT, 4000),
   databaseUrl:
     process.env.DATABASE_URL ?? 'postgres://tickets:tickets@localhost:5432/tickets',
+
+  // A hold is a promise to the user that the seat is theirs for this long.
+  // Too short and slow payers lose seats; too long and abandoned carts
+  // starve everyone else. Ten minutes is the usual ticketing compromise.
+  holdTtlSeconds: num(process.env.HOLD_TTL_SECONDS, 600),
 };
